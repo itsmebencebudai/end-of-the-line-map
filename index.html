@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Labs térképszerkesztő</title>
+<title>End of the Line térképszerkesztő</title>
 <style>
   :root{color-scheme:dark}
   *{box-sizing:border-box}
@@ -19,6 +19,9 @@
   button.on{background:#2f6fd0;border-color:#6ea6ff}
   aside button{display:block;width:100%;text-align:left;margin-bottom:3px}
   input[type=color]{padding:1px;width:34px;height:28px}
+  .row{display:flex;gap:3px}
+  .row button:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row button:last-child{width:28px;text-align:center}
   .sw{display:flex;flex-wrap:wrap;gap:4px}
   aside .sw button{width:22px;height:22px;padding:0;margin:0}
   #wrap{flex:1;position:relative;min-width:0}
@@ -56,6 +59,9 @@
 </header>
 <main>
   <aside>
+    <h3>Mentett másolatok</h3>
+    <button id="copySave">+ Másolat mentése</button>
+    <div id="copies"></div>
     <h3>Eszközök</h3>
     <div id="tools"></div>
     <h3>Zónaszínek</h3>
@@ -371,10 +377,10 @@ function download(blob,name){ const a=document.createElement('a'); a.href=URL.cr
 $('png').onclick=()=>{
   const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d');
   if(img)g.drawImage(img,0,0); items.forEach(o=>paint(g,o));
-  try{ c.toBlob(b=>download(b,'labs-map.png'),'image/png'); }
+  try{ c.toBlob(b=>download(b,'end-of-the-line-map.png'),'image/png'); }
   catch(e){ alert('A böngésző nem engedi a kép mentését. Mentsd le magad a térképet, majd töltsd be a „Másik kép” gombbal.'); }
 };
-$('save').onclick=()=>download(new Blob([JSON.stringify({items},null,1)],{type:'application/json'}),'labs-map-project.json');
+$('save').onclick=()=>download(new Blob([JSON.stringify({items},null,1)],{type:'application/json'}),'end-of-the-line-project.json');
 $('load').onclick=()=>$('jsonFile').click();
 $('jsonFile').onchange=async e=>{
   const f=e.target.files[0]; e.target.value=''; if(!f)return;
@@ -384,6 +390,31 @@ $('jsonFile').onchange=async e=>{
     const before=snap(); items=list.map(o=>({...o,id:o.id||newId()})); sel=null; commit(before); draw();
   }catch(err){ alert('Ez nem térképprojekt-fájl.'); }
 };
+/* ---------- named copies, kept in this browser ---------- */
+const COPIES=KEY+'-copies';
+function readCopies(){ try{ const l=JSON.parse(localStorage.getItem(COPIES)); return Array.isArray(l)?l:[]; }catch(e){ return []; } }
+function writeCopies(l){ try{ localStorage.setItem(COPIES,JSON.stringify(l)); }catch(e){ alert('Nem sikerült menteni: megtelt a böngésző tárhelye. Törölj egy másolatot, vagy használd a Projekt mentése gombot.'); } showCopies(); }
+function showCopies(){
+  $('copies').textContent='';
+  readCopies().forEach(c=>{
+    const row=document.createElement('div'); row.className='row'; $('copies').appendChild(row);
+    btn(row,c.name,()=>loadCopy(c.name)).title='Betöltés: '+c.name;
+    btn(row,'✕',()=>{ if(confirm(`Törlöd ezt a másolatot: „${c.name}”?`))writeCopies(readCopies().filter(x=>x.name!==c.name)); }).title='Másolat törlése';
+  });
+}
+function loadCopy(name){
+  const c=readCopies().find(x=>x.name===name); if(!c)return;
+  if(items.length&&!confirm(`Betöltöd ezt: „${name}”? A mostani térkép lecserélődik${conns.length?' a barátodnál is':''}. (A Visszavonás visszahozza)`))return;
+  const before=snap(); items=c.items.filter(valid); sel=null; draft=null; commit(before); draw();
+}
+$('copySave').onclick=()=>{
+  const list=readCopies(),name=(prompt('A másolat neve','Másolat '+(list.length+1))||'').trim(); if(!name)return;
+  const i=list.findIndex(x=>x.name===name);
+  if(i>=0&&!confirm(`Már van „${name}” nevű másolat. Felülírod?`))return;
+  const c={name,items:clone(items)}; if(i>=0)list[i]=c; else list.push(c);
+  writeCopies(list);
+};
+
 $('img').onclick=()=>$('imgFile').click();
 $('imgFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f)loadImage(URL.createObjectURL(f),false); };
 
@@ -402,6 +433,7 @@ $('join').onclick=()=>{
 $('code').onclick=()=>navigator.clipboard.writeText($('code').dataset.code).then(()=>{ $('live').textContent='Kód kimásolva'; setTimeout(liveStatus,1500); },()=>prompt('Másold ki ezt a kódot',$('code').dataset.code));
 
 try{ items=(JSON.parse(localStorage.getItem(KEY))||[]).map(o=>({...o,id:o.id||newId()})); }catch(e){ items=[]; }
+showCopies();
 new ResizeObserver(resize).observe($('wrap'));
 setTool('select'); $('status').textContent='Térkép betöltése…'; fit();
 loadImage(MAP_URL,true,()=>loadImage(MAP_URL,false));
