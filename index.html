@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Labs térképszerkesztő</title>
+<style>
+  :root{color-scheme:dark}
+  *{box-sizing:border-box}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;background:#10151c;color:#dde6ef;font:13px system-ui,sans-serif;overflow:hidden}
+  header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#18212c;border-bottom:1px solid #2b3a4c}
+  main{flex:1;display:flex;min-height:0}
+  aside{width:176px;overflow:auto;padding:8px;background:#141c26;border-right:1px solid #2b3a4c}
+  aside h3{margin:12px 0 6px;font-size:11px;text-transform:uppercase;color:#8ea3b9}
+  aside h3:first-child{margin-top:0}
+  button,select,input{font:inherit;color:inherit;background:#233143;border:1px solid #364a62;border-radius:5px;padding:4px 8px}
+  button{cursor:pointer}
+  button:hover{background:#2d4058}
+  button.on{background:#2f6fd0;border-color:#6ea6ff}
+  aside button{display:block;width:100%;text-align:left;margin-bottom:3px}
+  input[type=color]{padding:1px;width:34px;height:28px}
+  .sw{display:flex;flex-wrap:wrap;gap:4px}
+  aside .sw button{width:22px;height:22px;padding:0;margin:0}
+  #wrap{flex:1;position:relative;min-width:0}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #status{margin-left:auto;color:#8ea3b9}
+  .sep{width:1px;height:22px;background:#364a62}
+</style>
+</head>
+<body>
+<header>
+  <label>Szín <input type="color" id="color" value="#ffd23f"></label>
+  <label>Méret <input type="range" id="size" min="2" max="60" value="10"></label>
+  <label>Kitöltés <input type="range" id="alpha" min="0" max="100" value="45"></label>
+  <span class="sep"></span>
+  <button id="undo" title="Ctrl+Z">Visszavonás</button>
+  <button id="redo" title="Ctrl+Y">Újra</button>
+  <button id="del" title="Delete billentyű">Kijelölt törlése</button>
+  <button id="clear">Összes törlése</button>
+  <span class="sep"></span>
+  <button id="fit">Teljes nézet</button>
+  <button id="hide">Szerkesztések elrejtése</button>
+  <span class="sep"></span>
+  <button id="png">PNG mentése</button>
+  <button id="save">Projekt mentése</button>
+  <button id="load">Projekt megnyitása</button>
+  <button id="img">Másik kép</button>
+  <input type="file" id="jsonFile" accept=".json" hidden>
+  <input type="file" id="imgFile" accept="image/*" hidden>
+  <span class="sep"></span>
+  <button id="share">Élő megosztás</button>
+  <button id="join">Csatlakozás baráthoz</button>
+  <button id="code" title="Kattints a másoláshoz" hidden></button>
+  <span id="live"></span>
+  <span id="status">Térkép betöltése…</span>
+</header>
+<main>
+  <aside>
+    <h3>Eszközök</h3>
+    <div id="tools"></div>
+    <h3>Zónaszínek</h3>
+    <div class="sw" id="swatches"></div>
+    <h3>Jelölők</h3>
+    <div id="markers"></div>
+  </aside>
+  <div id="wrap"><canvas id="c"></canvas></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+<script>
+const MAP_URL='https://static.wikia.nocookie.net/escapefromtarkov_gamepedia/images/7/75/End_of_the_Line_Ingame_Map.png/revision/latest?cb=20261226211740';
+const KEY='labs-map-editor-v1';
+const $=id=>document.getElementById(id);
+const cv=$('c'),ctx=cv.getContext('2d');
+
+const TOOLS=[['select','Kijelölés / mozgatás','V'],['pan','Térkép húzása','H'],['pen','Rajzolás','P'],['line','Vonal','L'],['arrow','Nyíl','A'],['rect','Téglalap / szoba','R'],['poly','Sokszög szoba','G'],['text','Szöveg','T'],['cover','Eltakarás','C']];
+const MARKERS=[['Kezdőpont','●','#2ecc71'],['Kijutás','⇪','#19b5a5'],['Zsákmány','◆','#f1c40f'],['Kulcs / kártya','⚿','#e67e22'],['Küldetés','!','#3498db'],['Veszély / boss','☠','#e74c3c'],['Lépcső','≡','#7f8c9b'],['Lift','⇅','#7f8c9b'],['Megjegyzés','?','#9b59b6'],
+  ['Shadow','','#1b1b26','M12 2C7 2 6 6 6 10L3 22H21L18 10C18 6 17 2 12 2ZM12 6C14 6 15 8 15 10.5S14 15 12 15 9 13 9 10.5 10 6 12 6Z'],
+  ['Ellenség','✖','#d0021b'],
+  ['Fegyver','','#4a5a2a','M2 6H22V11H13L11 19H5L7 11H2Z'],
+  ['Különleges zsákmány','★','#c026d3']];
+function markerIcon(g,m,x,y,r){ // glyph, or a 24×24 path for the drawn icons
+  g.fillStyle='#fff';
+  if(m[3]){ g.save(); g.translate(x-r*.75,y-r*.75); g.scale(r/16,r/16); g.fill(new Path2D(m[3]),'evenodd'); g.restore(); }
+  else{ g.font=`700 ${r*1.25}px "Segoe UI Symbol",system-ui`; g.textAlign='center'; g.textBaseline='middle'; g.fillText(m[1],x,y+r*.05); }
+}
+const ZONES=['#2aa9a9','#e8b530','#8b3fc4','#c23434','#e07c2c','#2f6fd0','#3f9142','#ffffff','#111111','#ffd23f'];
+
+let items=[],undoStack=[],redoStack=[],tool='select',marker=0,sel=null /* id of selected item */,draft=null,drag=null,hidden=false;
+let img=null,W=2048,H=2048,view={s:1,x:0,y:0},spaceDown=false;
+
+/* ---------- history & storage ---------- */
+const clone=o=>o&&JSON.parse(JSON.stringify(o));
+const newId=()=>Array.from(crypto.getRandomValues(new Uint8Array(8)),v=>v.toString(16).padStart(2,'0')).join('');
+const indexOfId=id=>items.findIndex(o=>o.id===id);
+const selected=()=>items[indexOfId(sel)];
+const snap=()=>JSON.stringify(items);
+function diff(beforeList,afterList){
+  const old=new Map(beforeList.map(o=>[o.id,o])),out=[];
+  afterList.forEach((o,i)=>{ const p=old.get(o.id); old.delete(o.id); if(!p||JSON.stringify(p)!==JSON.stringify(o))out.push({id:o.id,before:p||null,after:clone(o),index:i}); });
+  old.forEach(p=>out.push({id:p.id,before:p,after:null,index:beforeList.indexOf(p)}));
+  return out;
+}
+function apply(changes){ // changes: [{id, after (null = delete), index}]
+  for(const c of changes){
+    const i=indexOfId(c.id);
+    if(!c.after){ if(i>=0)items.splice(i,1); }
+    else if(i>=0)items[i]=clone(c.after);
+    else items.splice(c.index??items.length,0,clone(c.after));
+  }
+}
+function record(changes){ if(!changes.length)return; undoStack.push(changes); if(undoStack.length>200)undoStack.shift(); redoStack=[]; persist(); send(changes); }
+function commit(before){ record(diff(JSON.parse(before),items)); }
+function persist(){ if(guest)return; /* a guest keeps their own autosave untouched */ try{localStorage.setItem(KEY,snap())}catch(e){$('status').textContent='Az automatikus mentés nem sikerült: használd a Projekt mentése gombot'} }
+function step(from,to,back){
+  if(!from.length)return;
+  const set=from.pop(); to.push(set);
+  const changes=set.map(c=>({id:c.id,after:back?c.before:c.after,index:c.index}));
+  apply(changes); sel=null; persist(); send(changes); draw();
+}
+function undo(){ step(undoStack,redoStack,true); }
+function redo(){ step(redoStack,undoStack,false); }
+
+/* ---------- live sharing (peer to peer; the host relays) ---------- */
+const PREFIX='labsmap-';
+let peer=null,conns=[],guest=false,gotMap=false,cursors={},lastCursor=0;
+const valid=o=>o&&typeof o.id==='string'&&['pen','line','arrow','rect','poly','cover','text','marker'].includes(o.type)
+  &&Array.isArray(o.pts)&&o.pts.length&&o.pts.every(p=>Array.isArray(p)&&p.every(Number.isFinite))&&(o.type!=='marker'||!!MARKERS[o.kind]);
+const validChange=c=>c&&typeof c.id==='string'&&(c.after===null||valid(c.after)&&c.after.id===c.id);
+function toAll(msg,except){ conns.forEach(c=>{ if(c!==except&&c.open)c.send(msg); }); }
+function send(changes){ toAll({type:'changes',changes}); }
+function liveStatus(){ $('live').textContent=!peer?'':guest?(conns.length?'● Csatlakozva a barátodhoz':gotMap?'Megszakadt: mentsd a projektet, vagy töltsd újra az oldalt a visszacsatlakozáshoz':'Csatlakozás…'):conns.length?`● ${conns.length} csatlakozva`:'Várakozás a barátodra…'; }
+function wire(c){
+  c.on('open',()=>{ conns.push(c); if(!guest)c.send({type:'state',items}); liveStatus(); });
+  c.on('data',m=>{
+    if(!m)return;
+    if(m.type==='state'&&guest&&Array.isArray(m.items)){ gotMap=true; items=m.items.filter(valid); undoStack=[]; redoStack=[]; sel=null; draft=null; drag=null; }
+    else if(m.type==='changes'&&Array.isArray(m.changes)){
+      const ok=m.changes.filter(validChange); apply(ok); persist();
+      if(!guest)toAll({type:'changes',changes:ok}); // echo to everyone so all end in the host's order
+    }
+    else if(m.type==='cursor'&&Array.isArray(m.p)){
+      const who=guest?String(m.who):c.peer; cursors[who]=m.p;
+      if(!guest)toAll({type:'cursor',p:m.p,who},c);
+    }
+    draw();
+  });
+  const gone=()=>{ conns=conns.filter(x=>x!==c); if(guest)cursors={}; else delete cursors[c.peer]; liveStatus(); draw(); };
+  c.on('close',gone); c.on('error',gone);
+}
+function stopLive(){ if(peer)peer.destroy(); peer=null; if(!gotMap)guest=false; conns=[]; cursors={}; $('code').hidden=true; $('share').disabled=$('join').disabled=false; liveStatus(); draw(); }
+function peerError(e){
+  const msg=e.type==='peer-unavailable'?'Ezzel a kóddal senki sem oszt meg. Ellenőrizd, és hogy a barátodnál nyitva van-e még a szerkesztő.':'Hiba az élő megosztásban: '+e.type;
+  if(!conns.length)stopLive();
+  alert(msg);
+}
+function startPeer(id){
+  if(!window.Peer){ alert('Az élő megosztás nem töltődött be. Ellenőrizd az internetkapcsolatot, és töltsd újra az oldalt.'); return null; }
+  $('share').disabled=$('join').disabled=true;
+  peer=id?new Peer(id):new Peer(); peer.on('error',peerError);
+  peer.on('disconnected',()=>setTimeout(()=>{ if(peer&&!peer.destroyed&&peer.disconnected)peer.reconnect(); },2000));
+  return peer;
+}
+function share(){
+  const code=newId().slice(0,12);
+  if(!startPeer(PREFIX+code))return;
+  $('live').textContent='Indítás…';
+  peer.on('open',()=>{ $('code').textContent='Kód: '+code; $('code').dataset.code=code; $('code').hidden=false; liveStatus(); });
+  peer.on('connection',wire);
+}
+function join(code){
+  code=(code||'').replace(/^k[oó]d:/i,'').trim().toLowerCase();
+  if(!code||!startPeer())return;
+  guest=true; $('live').textContent='Csatlakozás…';
+  peer.on('open',()=>wire(peer.connect(PREFIX+code,{reliable:true})));
+}
+
+/* ---------- drawing ---------- */
+function path(g,pts,close){ g.beginPath(); pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1])); if(close)g.closePath(); }
+function rectPts(o){ const [a,b]=o.pts; return [a,[b[0],a[1]],b,[a[0],b[1]]]; }
+function label(g,text,x,y,size,color){
+  g.font=`700 ${size}px system-ui,sans-serif`; g.textAlign='center'; g.textBaseline='middle';
+  g.lineJoin='round'; g.lineWidth=size/6; g.strokeStyle='rgba(0,0,0,.75)'; g.strokeText(text,x,y);
+  g.fillStyle=color; g.fillText(text,x,y);
+}
+function paint(g,o){
+  g.save(); g.lineCap=g.lineJoin='round'; g.strokeStyle=g.fillStyle=o.color; g.lineWidth=o.size;
+  const p=o.pts;
+  if(o.type==='pen'||o.type==='line'){ path(g,p); g.stroke(); }
+  if(o.type==='arrow'){
+    const [a,b]=p,ang=Math.atan2(b[1]-a[1],b[0]-a[0]),h=o.size*3.5;
+    path(g,[a,[b[0]-Math.cos(ang)*h*.7,b[1]-Math.sin(ang)*h*.7]]); g.stroke();
+    path(g,[b,[b[0]-h*Math.cos(ang-.45),b[1]-h*Math.sin(ang-.45)],[b[0]-h*Math.cos(ang+.45),b[1]-h*Math.sin(ang+.45)]],true); g.fill();
+  }
+  if(o.type==='rect'||o.type==='poly'||o.type==='cover'){
+    path(g,o.type==='poly'?p:rectPts(o),true);
+    if(o.type==='cover'){ g.fill(); }
+    else{
+      g.globalAlpha=o.alpha; g.fill(); g.globalAlpha=1; g.stroke();
+      if(o.text){ const b=bounds(o); label(g,o.text,(b.x0+b.x1)/2,(b.y0+b.y1)/2,o.size*4,'#fff'); }
+    }
+  }
+  if(o.type==='text') label(g,o.text,p[0][0],p[0][1],o.size*4,o.color);
+  if(o.type==='marker'){
+    const [x,y]=p[0],r=o.size*1.1,m=MARKERS[o.kind];
+    g.beginPath(); g.arc(x,y,r,0,7); g.fillStyle=m[2]; g.fill(); g.lineWidth=r/6; g.strokeStyle='#fff'; g.stroke();
+    markerIcon(g,m,x,y,r);
+    if(o.text) label(g,o.text,x,y+r+10,Math.max(13,r),'#fff');
+  }
+  g.restore();
+}
+function bounds(o){
+  const xs=o.pts.map(p=>p[0]),ys=o.pts.map(p=>p[1]);
+  let pad=o.size/2;
+  if(o.type==='marker')pad=o.size*1.1;
+  let x0=Math.min(...xs)-pad,x1=Math.max(...xs)+pad,y0=Math.min(...ys)-pad,y1=Math.max(...ys)+pad;
+  if(o.type==='text'){ ctx.save(); ctx.font=`700 ${o.size*4}px system-ui,sans-serif`; const w=ctx.measureText(o.text).width/2; ctx.restore(); x0=o.pts[0][0]-w; x1=o.pts[0][0]+w; y0=o.pts[0][1]-o.size*2; y1=o.pts[0][1]+o.size*2; }
+  return {x0,y0,x1,y1};
+}
+function draw(){
+  const d=devicePixelRatio||1;
+  ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height);
+  ctx.setTransform(view.s*d,0,0,view.s*d,view.x*d,view.y*d);
+  if(img)ctx.drawImage(img,0,0); else{ ctx.fillStyle='#2c4560'; ctx.fillRect(0,0,W,H); }
+  if(!hidden){
+    items.forEach(o=>paint(ctx,o));
+    if(draft)paint(ctx,draft);
+    const so=selected(); if(so){ const b=bounds(so); ctx.setLineDash([8/view.s,5/view.s]); ctx.lineWidth=2/view.s; ctx.strokeStyle='#fff'; ctx.strokeRect(b.x0,b.y0,b.x1-b.x0,b.y1-b.y0); ctx.setLineDash([]); }
+  }
+  Object.values(cursors).forEach(([x,y])=>{ const r=7/view.s; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fillStyle='#ff4fd8'; ctx.fill(); label(ctx,'barát',x,y+r*2.4,14/view.s,'#fff'); });
+}
+function resize(){ const d=devicePixelRatio||1; cv.width=cv.clientWidth*d; cv.height=cv.clientHeight*d; draw(); }
+function fit(){ view.s=Math.min(cv.clientWidth/W,cv.clientHeight/H)*.98; view.x=(cv.clientWidth-W*view.s)/2; view.y=(cv.clientHeight-H*view.s)/2; draw(); }
+
+/* ---------- hit testing ---------- */
+function segDist(p,a,b){ const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1))); return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy); }
+function hit(p){
+  for(let i=items.length-1;i>=0;i--){
+    const o=items[i];
+    if(['pen','line','arrow'].includes(o.type)){
+      if(o.pts.some((a,k)=>segDist(p,a,o.pts[k+1]||a)<o.size/2+8/view.s))return i;
+    }else if(o.type==='poly'){
+      path(ctx,o.pts,true);
+      ctx.save(); ctx.setTransform(1,0,0,1,0,0); const inside=ctx.isPointInPath(p[0],p[1]); ctx.restore();
+      if(inside)return i;
+    }else{ const b=bounds(o); if(p[0]>=b.x0&&p[0]<=b.x1&&p[1]>=b.y0&&p[1]<=b.y1)return i; }
+  }
+  return null;
+}
+
+/* ---------- input ---------- */
+const scr=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
+const world=e=>{const [x,y]=scr(e);return [(x-view.x)/view.s,(y-view.y)/view.s]};
+const style=()=>({id:newId(),color:$('color').value,size:+$('size').value,alpha:$('alpha').value/100});
+
+function sampleColor(p){ // background colour under the point, so "cover up" blends in
+  try{ const t=document.createElement('canvas'); t.width=t.height=1; const g=t.getContext('2d'); g.drawImage(img,p[0],p[1],1,1,0,0,1,1);
+    const d=g.getImageData(0,0,1,1).data; return '#'+[d[0],d[1],d[2]].map(v=>v.toString(16).padStart(2,'0')).join('');
+  }catch(e){ return $('color').value; }
+}
+function finishPoly(){
+  if(!draft||draft.type!=='poly')return;
+  const pts=draft.pts.slice(0,-1).filter((p,i,a)=>!i||Math.hypot(p[0]-a[i-1][0],p[1]-a[i-1][1])>3/view.s);
+  const o={...draft,pts}; draft=null;
+  if(pts.length>2){ const before=snap(); o.text=prompt('Szoba neve (nem kötelező)','')||''; items.push(o); sel=o.id; commit(before); }
+  draw();
+}
+
+cv.addEventListener('pointerdown',e=>{
+  const p=world(e);
+  if(e.button===1||e.button===2||tool==='pan'||spaceDown){ drag={pan:scr(e),x:view.x,y:view.y}; cv.setPointerCapture(e.pointerId); return; }
+  if(hidden)return;
+  if(tool==='poly'){
+    if(!draft)draft={type:'poly',...style(),pts:[p,p]};
+    else{
+      const f=draft.pts[0];
+      if(draft.pts.length>3&&Math.hypot(p[0]-f[0],p[1]-f[1])<12/view.s){ finishPoly(); return; }
+      draft.pts[draft.pts.length-1]=p; draft.pts.push(p);
+    }
+    draw(); return;
+  }
+  if(tool==='text'){
+    e.preventDefault();
+    const t=prompt('Felirat szövege'); if(t){ const before=snap(); const o={type:'text',...style(),pts:[p],text:t}; items.push(o); sel=o.id; commit(before); draw(); } return;
+  }
+  if(tool==='marker'){ const before=snap(); const o={type:'marker',...style(),kind:marker,pts:[p],text:''}; items.push(o); sel=o.id; commit(before); draw(); return; }
+  cv.setPointerCapture(e.pointerId);
+  if(tool==='select'){ const i=hit(p); sel=i===null?null:items[i].id; if(i!==null)drag={move:p,orig:clone(items[i])}; draw(); return; }
+  sel=null;
+  draft={type:tool,...style(),pts:tool==='pen'?[p]:[p,p]};
+  if(tool==='cover')draft.color=sampleColor(p);
+  drag={drawing:true}; draw();
+});
+cv.addEventListener('pointermove',e=>{
+  const p=world(e);
+  if(conns.length&&Date.now()-lastCursor>60){ lastCursor=Date.now(); toAll({type:'cursor',p,who:'host'}); }
+  if(drag&&drag.pan){ const s=scr(e); view.x=drag.x+s[0]-drag.pan[0]; view.y=drag.y+s[1]-drag.pan[1]; draw(); }
+  else if(drag&&drag.move){ const dx=p[0]-drag.move[0],dy=p[1]-drag.move[1]; const o=selected(); if(o)o.pts=drag.orig.pts.map(q=>[q[0]+dx,q[1]+dy]); draw(); }
+  else if(drag&&drag.drawing){ if(draft.type==='pen')draft.pts.push(p); else draft.pts[1]=p; draw(); }
+  else if(draft&&draft.type==='poly'){ draft.pts[draft.pts.length-1]=p; draw(); }
+});
+function endDrag(){
+  if(drag&&drag.move){ const o=selected(); if(o&&JSON.stringify(o.pts)!==JSON.stringify(drag.orig.pts))record([{id:o.id,before:drag.orig,after:clone(o),index:indexOfId(o.id)}]); }
+  if(drag&&drag.drawing&&draft){
+    const o=draft; draft=null;
+    const b=bounds(o),tiny=o.type!=='pen'&&Math.hypot(b.x1-b.x0-o.size,b.y1-b.y0-o.size)<4/view.s;
+    if(!tiny){ const before=snap(); if(o.type==='rect')o.text=''; items.push(o); commit(before); }
+  }
+  drag=null; draw();
+}
+cv.addEventListener('pointerup',endDrag);
+cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+cv.addEventListener('dblclick',e=>{
+  if(tool==='poly'){ finishPoly(); return; }
+  if(tool!=='select'||hidden)return;
+  const i=hit(world(e)); if(i===null)return;
+  const o=items[i]; if(!['text','marker','rect','poly'].includes(o.type))return;
+  const t=prompt('Név / felirat',o.text||''); if(t===null)return;
+  const before=snap(); if(o.type==='text'&&!t)items.splice(i,1),sel=null; else items[i]={...o,text:t}; commit(before); draw();
+});
+cv.addEventListener('wheel',e=>{
+  e.preventDefault();
+  const [x,y]=scr(e),s=Math.max(.08,Math.min(8,view.s*Math.exp(-e.deltaY*.0015)));
+  view.x=x-(x-view.x)*s/view.s; view.y=y-(y-view.y)*s/view.s; view.s=s; draw();
+},{passive:false});
+
+/* ---------- toolbar ---------- */
+function setTool(t,k){
+  if(t!=='poly'&&draft&&draft.type==='poly')draft=null;
+  tool=t; if(k!==undefined)marker=k;
+  document.querySelectorAll('aside [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t&&(t!=='marker'||+b.dataset.k===marker)));
+  cv.style.cursor=t==='pan'?'grab':t==='select'?'default':'crosshair';
+  if(t==='poly')$('status').textContent='Kattints a sarkokra; befejezés: kattints az elsőre vagy duplán';
+  else if(t==='cover')$('status').textContent='Húzd egy háttérpontból: a doboz felveszi annak színét';
+  else $('status').textContent='Görgő: nagyítás · jobb gombbal húzás: mozgatás · dupla kattintás: átnevezés';
+  draw();
+}
+function btn(parent,text,fn){ const b=document.createElement('button'); b.textContent=text; b.onclick=fn; parent.appendChild(b); return b; }
+TOOLS.forEach(([t,n,k])=>{ const b=btn($('tools'),`${n}  (${k})`,()=>setTool(t)); b.dataset.t=t; });
+MARKERS.forEach((m,i)=>{ const b=btn($('markers'),`${m[1]}  ${m[0]}`,()=>setTool('marker',i)); b.dataset.t='marker'; b.dataset.k=i;
+  if(m[3]){ const c=document.createElement('canvas'); c.width=c.height=32; c.style.cssText='position:static;width:16px;height:16px;vertical-align:middle;margin-right:4px';
+    const g=c.getContext('2d'); g.beginPath(); g.arc(16,16,16,0,7); g.fillStyle=m[2]; g.fill(); markerIcon(g,m,16,16,16); b.textContent=m[0]; b.prepend(c); } });
+ZONES.forEach(c=>{ const b=btn($('swatches'),'',()=>{$('color').value=c; restyle('color',c);}); b.style.background=c; b.title=c; });
+
+function restyle(prop,val){ const o=selected(); if(!o)return; const before=snap(); o[prop]=val; commit(before); draw(); }
+$('color').onchange=e=>restyle('color',e.target.value);
+$('size').onchange=e=>restyle('size',+e.target.value);
+$('alpha').onchange=e=>restyle('alpha',e.target.value/100);
+
+function remove(){ if(!selected())return; const before=snap(); items.splice(indexOfId(sel),1); sel=null; commit(before); draw(); }
+$('undo').onclick=undo; $('redo').onclick=redo; $('del').onclick=remove; $('fit').onclick=fit;
+$('clear').onclick=()=>{ if(items.length&&confirm('Törlöd az összes szerkesztést, megosztáskor a barátodét is? (A Visszavonás visszahozza)')){ const before=snap(); items=[]; sel=null; commit(before); draw(); } };
+$('hide').onclick=e=>{ hidden=!hidden; e.target.classList.toggle('on',hidden); e.target.textContent=hidden?'Szerkesztések mutatása':'Szerkesztések elrejtése'; draw(); };
+
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
+  if((e.ctrlKey||e.metaKey)&&k==='y'){ e.preventDefault(); redo(); return; }
+  if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(k==='delete'||k==='backspace')remove();
+  else if(k==='escape'){ draft=null; sel=null; draw(); }
+  else if(k==='enter')finishPoly();
+  else if(k===' '){ e.preventDefault(); spaceDown=true; }
+  else{ const t=TOOLS.find(t=>t[2].toLowerCase()===k); if(t)setTool(t[0]); }
+});
+addEventListener('keyup',e=>{ if(e.key===' ')spaceDown=false; });
+
+/* ---------- files ---------- */
+function download(blob,name){ const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); }
+$('png').onclick=()=>{
+  const c=document.createElement('canvas'); c.width=W; c.height=H; const g=c.getContext('2d');
+  if(img)g.drawImage(img,0,0); items.forEach(o=>paint(g,o));
+  try{ c.toBlob(b=>download(b,'labs-map.png'),'image/png'); }
+  catch(e){ alert('A böngésző nem engedi a kép mentését. Mentsd le magad a térképet, majd töltsd be a „Másik kép” gombbal.'); }
+};
+$('save').onclick=()=>download(new Blob([JSON.stringify({items},null,1)],{type:'application/json'}),'labs-map-project.json');
+$('load').onclick=()=>$('jsonFile').click();
+$('jsonFile').onchange=async e=>{
+  const f=e.target.files[0]; e.target.value=''; if(!f)return;
+  try{
+    const list=JSON.parse(await f.text()).items;
+    if(!Array.isArray(list)||!list.every(o=>Array.isArray(o.pts)&&o.pts.length))throw 0;
+    const before=snap(); items=list.map(o=>({...o,id:o.id||newId()})); sel=null; commit(before); draw();
+  }catch(err){ alert('Ez nem térképprojekt-fájl.'); }
+};
+$('img').onclick=()=>$('imgFile').click();
+$('imgFile').onchange=e=>{ const f=e.target.files[0]; e.target.value=''; if(f)loadImage(URL.createObjectURL(f),false); };
+
+function loadImage(src,cors,onfail){
+  const i=new Image(); i.referrerPolicy='no-referrer'; if(cors)i.crossOrigin='anonymous';
+  i.onload=()=>{ img=i; W=i.naturalWidth; H=i.naturalHeight; fit(); setTool(tool); };
+  i.onerror=()=>{ if(onfail)onfail(); else $('status').textContent='A térkép nem töltődött be: kattints a „Másik kép” gombra'; };
+  i.src=src;
+}
+
+$('share').onclick=share;
+$('join').onclick=()=>{
+  if(items.length&&!confirm('Csatlakozáskor a barátod térképe jelenik meg a tiéd helyett. A tiéd mentve marad, és újratöltéskor visszajön. Folytatod?'))return;
+  join(prompt('Illeszd be a barátodtól kapott kódot'));
+};
+$('code').onclick=()=>navigator.clipboard.writeText($('code').dataset.code).then(()=>{ $('live').textContent='Kód kimásolva'; setTimeout(liveStatus,1500); },()=>prompt('Másold ki ezt a kódot',$('code').dataset.code));
+
+try{ items=(JSON.parse(localStorage.getItem(KEY))||[]).map(o=>({...o,id:o.id||newId()})); }catch(e){ items=[]; }
+new ResizeObserver(resize).observe($('wrap'));
+setTool('select'); $('status').textContent='Térkép betöltése…'; fit();
+loadImage(MAP_URL,true,()=>loadImage(MAP_URL,false));
+</script>
+</body>
+</html>
