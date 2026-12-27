@@ -5,72 +5,88 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>End of the Line térképszerkesztő</title>
 <style>
-  :root{color-scheme:dark}
+  :root{color-scheme:dark;--bg:#2c2c2c;--line:#444;--mut:#9d9d9d;--acc:#0d99ff}
   *{box-sizing:border-box}
-  body{margin:0;height:100vh;display:flex;flex-direction:column;background:#10151c;color:#dde6ef;font:13px system-ui,sans-serif;overflow:hidden}
-  header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px;background:#18212c;border-bottom:1px solid #2b3a4c}
-  main{flex:1;display:flex;min-height:0}
-  aside{width:176px;overflow:auto;padding:8px;background:#141c26;border-right:1px solid #2b3a4c}
-  aside h3{margin:12px 0 6px;font-size:11px;text-transform:uppercase;color:#8ea3b9}
-  aside h3:first-child{margin-top:0}
-  button,select,input{font:inherit;color:inherit;background:#233143;border:1px solid #364a62;border-radius:5px;padding:4px 8px}
+  body{margin:0;height:100vh;display:flex;flex-direction:column;background:#1e1e1e;color:#eee;font:12px Inter,system-ui,sans-serif;overflow:hidden;user-select:none}
+  button,input{font:inherit;color:inherit;background:transparent;border:1px solid transparent;border-radius:6px;padding:5px 8px}
   button{cursor:pointer}
-  button:hover{background:#2d4058}
-  button.on{background:#2f6fd0;border-color:#6ea6ff}
-  aside button{display:block;width:100%;text-align:left;margin-bottom:3px}
-  input[type=color]{padding:1px;width:34px;height:28px}
+  button:hover{background:#383838}
+  button.on{background:var(--acc);color:#fff}
+  button:disabled{opacity:.4;cursor:default}
+  input[type=text],input[type=number]{background:#383838;width:100%;min-width:0}
+  input:focus-visible{outline:1px solid var(--acc)}
+  input[type=range]{width:100%;padding:0;accent-color:var(--acc)}
+  input[type=color]{padding:0;width:28px;height:24px;flex:none}
+  header{display:flex;align-items:center;gap:6px;height:44px;flex:none;padding:0 10px;background:var(--bg);border-bottom:1px solid var(--line);white-space:nowrap;overflow-x:auto}
+  header b{font-size:13px;margin-right:8px}
+  header .end{margin-left:auto}
+  #share{background:var(--acc);color:#fff}
+  main{flex:1;display:flex;min-height:0}
+  aside{width:232px;flex:none;overflow:auto;background:var(--bg)}
+  #left{border-right:1px solid var(--line)}
+  #right{border-left:1px solid var(--line)}
+  section{padding:8px 10px 10px;border-bottom:1px solid var(--line)}
+  h3{margin:2px 0 8px;font-size:11px;font-weight:600}
+  .list button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+  .list button.on{background:#394360}
+  .field{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .field>span{width:56px;flex:none;color:var(--mut)}
+  .dot{width:16px;height:16px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:10px;color:#fff}
   .row{display:flex;gap:3px}
-  .row button:first-child{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .row button:last-child{width:28px;text-align:center}
-  .sw{display:flex;flex-wrap:wrap;gap:4px}
-  aside .sw button{width:22px;height:22px;padding:0;margin:0}
-  #wrap{flex:1;position:relative;min-width:0}
-  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
-  #status{margin-left:auto;color:#8ea3b9}
-  .sep{width:1px;height:22px;background:#364a62}
+  .row button:first-child{flex:1;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .sw{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+  .sw button{width:18px;height:18px;padding:0;border-color:#666;border-radius:4px}
+  .empty{color:var(--mut)}
+  #wrap{flex:1;position:relative;min-width:0;overflow:hidden}
+  canvas#c{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+  #tools{position:absolute;left:50%;bottom:12px;transform:translateX(-50%);display:flex;gap:2px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 24px #0008;max-width:calc(100% - 12px);overflow-x:auto}
+  #tools button{width:34px;height:34px;padding:7px;flex:none}
+  #tools svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;display:block}
+  #status{position:absolute;left:10px;top:8px;right:10px;color:var(--mut);pointer-events:none}
+  @media(max-width:900px){aside{width:176px}}
+  @media(max-width:620px){#left{display:none}}
 </style>
 </head>
 <body>
 <header>
-  <label>Szín <input type="color" id="color" value="#ffd23f"></label>
-  <label>Méret <input type="range" id="size" min="2" max="60" value="10"></label>
-  <label>Kitöltés <input type="range" id="alpha" min="0" max="100" value="45"></label>
-  <span class="sep"></span>
+  <b>End of the Line</b>
   <button id="undo" title="Ctrl+Z">Visszavonás</button>
   <button id="redo" title="Ctrl+Y">Újra</button>
-  <button id="del" title="Delete billentyű">Kijelölt törlése</button>
-  <button id="clear">Összes törlése</button>
-  <span class="sep"></span>
-  <button id="fit">Teljes nézet</button>
-  <button id="hide">Szerkesztések elrejtése</button>
-  <span class="sep"></span>
-  <button id="png">PNG mentése</button>
-  <button id="save">Projekt mentése</button>
-  <button id="load">Projekt megnyitása</button>
-  <button id="img">Másik kép</button>
-  <input type="file" id="jsonFile" accept=".json" hidden>
-  <input type="file" id="imgFile" accept="image/*" hidden>
-  <span class="sep"></span>
-  <button id="share">Élő megosztás</button>
-  <button id="join">Csatlakozás baráthoz</button>
+  <span class="end" id="live"></span>
   <button id="code" title="Kattints a másoláshoz" hidden></button>
-  <span id="live"></span>
-  <span id="status">Térkép betöltése…</span>
+  <button id="zoom" title="Teljes nézet">100%</button>
+  <button id="join">Csatlakozás baráthoz</button>
+  <button id="share">Élő megosztás</button>
 </header>
 <main>
-  <aside>
-    <h3>Mentett másolatok</h3>
-    <button id="copySave">+ Másolat mentése</button>
-    <div id="copies"></div>
-    <h3>Eszközök</h3>
-    <div id="tools"></div>
-    <h3>Zónaszínek</h3>
-    <div class="sw" id="swatches"></div>
-    <h3>Jelölők</h3>
-    <div id="markers"></div>
+  <aside id="left">
+    <section><h3>Mentett másolatok</h3><div class="list"><button id="copySave">+ Másolat mentése</button><div id="copies"></div></div></section>
+    <section><h3>Rétegek</h3><div class="list" id="layers"></div></section>
   </aside>
-  <div id="wrap"><canvas id="c"></canvas></div>
+  <div id="wrap"><canvas id="c"></canvas><div id="status">Térkép betöltése…</div><div id="tools"></div></div>
+  <aside id="right">
+    <section>
+      <h3 id="propTitle">Új elem</h3>
+      <div class="field" id="nameRow" hidden><span>Név</span><input type="text" id="name"></div>
+      <div class="field" id="posRow" hidden><span>X / Y</span><input type="number" id="px"><input type="number" id="py"></div>
+      <div class="field"><span>Szín</span><input type="color" id="color" value="#ffd23f"><span id="hex">#ffd23f</span></div>
+      <div class="sw" id="swatches"></div>
+      <div class="field"><span>Méret</span><input type="range" id="size" min="2" max="60" value="10"></div>
+      <div class="field"><span>Kitöltés</span><input type="range" id="alpha" min="0" max="100" value="45"></div>
+      <div id="selActions" hidden><button id="dup" title="Ctrl+D">Kettőzés</button><button id="del" title="Delete billentyű">Törlés</button></div>
+    </section>
+    <section><h3>Jelölők</h3><div class="list" id="markers"></div></section>
+    <section>
+      <h3>Fájl és nézet</h3>
+      <div class="list">
+        <button id="png">PNG mentése</button><button id="save">Projekt mentése</button><button id="load">Projekt megnyitása</button>
+        <button id="img">Másik kép</button><button id="fit">Teljes nézet</button><button id="hide">Szerkesztések elrejtése</button><button id="clear">Összes törlése</button>
+      </div>
+    </section>
+  </aside>
 </main>
+<input type="file" id="jsonFile" accept=".json" hidden>
+<input type="file" id="imgFile" accept="image/*" hidden>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
 <script>
 const MAP_URL='https://static.wikia.nocookie.net/escapefromtarkov_gamepedia/images/7/75/End_of_the_Line_Ingame_Map.png/revision/latest?cb=20261226211740';
@@ -223,6 +239,7 @@ function bounds(o){
   return {x0,y0,x1,y1};
 }
 function draw(){
+  syncPanels(); $('zoom').textContent=Math.round(view.s*100)+'%';
   const d=devicePixelRatio||1;
   ctx.setTransform(1,0,0,1,0,0); ctx.clearRect(0,0,cv.width,cv.height);
   ctx.setTransform(view.s*d,0,0,view.s*d,view.x*d,view.y*d);
@@ -230,12 +247,15 @@ function draw(){
   if(!hidden){
     items.forEach(o=>paint(ctx,o));
     if(draft)paint(ctx,draft);
-    const so=selected(); if(so){ const b=bounds(so); ctx.setLineDash([8/view.s,5/view.s]); ctx.lineWidth=2/view.s; ctx.strokeStyle='#fff'; ctx.strokeRect(b.x0,b.y0,b.x1-b.x0,b.y1-b.y0); ctx.setLineDash([]); }
+    const so=selected(); if(so){ const b=bounds(so); ctx.lineWidth=2/view.s; ctx.setLineDash([]); ctx.strokeStyle='#0d99ff'; ctx.strokeRect(b.x0,b.y0,b.x1-b.x0,b.y1-b.y0);
+      if(resizable(so))corners(so).forEach(([x,y])=>{ const h=8/view.s; ctx.fillStyle='#fff'; ctx.fillRect(x-h/2,y-h/2,h,h); ctx.strokeRect(x-h/2,y-h/2,h,h); }); }
   }
-  Object.values(cursors).forEach(([x,y])=>{ const r=7/view.s; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fillStyle='#ff4fd8'; ctx.fill(); label(ctx,'barát',x,y+r*2.4,14/view.s,'#fff'); });
+  Object.values(cursors).forEach(([x,y])=>{ const k=1/view.s; path(ctx,[[x,y],[x+15*k,y+11*k],[x+8*k,y+12*k],[x+4*k,y+19*k]],true); ctx.fillStyle='#f24e1e'; ctx.fill(); ctx.fillRect(x+12*k,y+18*k,42*k,18*k); label(ctx,'barát',x+33*k,y+27*k,12*k,'#fff'); });
 }
+const resizable=o=>!['marker','text'].includes(o.type);
+function corners(o){ const xs=o.pts.map(p=>p[0]),ys=o.pts.map(p=>p[1]),x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys); return [[x0,y0],[x1,y0],[x1,y1],[x0,y1]]; }
 function resize(){ const d=devicePixelRatio||1; cv.width=cv.clientWidth*d; cv.height=cv.clientHeight*d; draw(); }
-function fit(){ view.s=Math.min(cv.clientWidth/W,cv.clientHeight/H)*.98; view.x=(cv.clientWidth-W*view.s)/2; view.y=(cv.clientHeight-H*view.s)/2; draw(); }
+function fit(){ const h=cv.clientHeight-100; view.s=Math.max(.05,Math.min(cv.clientWidth/W,h/H)*.96); view.x=(cv.clientWidth-W*view.s)/2; view.y=28+(h-H*view.s)/2; draw(); }
 
 /* ---------- hit testing ---------- */
 function segDist(p,a,b){ const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/(dx*dx+dy*dy||1))); return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy); }
@@ -256,7 +276,8 @@ function hit(p){
 /* ---------- input ---------- */
 const scr=e=>{const r=cv.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]};
 const world=e=>{const [x,y]=scr(e);return [(x-view.x)/view.s,(y-view.y)/view.s]};
-const style=()=>({id:newId(),color:$('color').value,size:+$('size').value,alpha:$('alpha').value/100});
+const defaults={color:'#ffd23f',size:10,alpha:.45};
+const style=()=>({id:newId(),...defaults});
 
 function sampleColor(p){ // background colour under the point, so "cover up" blends in
   try{ const t=document.createElement('canvas'); t.width=t.height=1; const g=t.getContext('2d'); g.drawImage(img,p[0],p[1],1,1,0,0,1,1);
@@ -290,7 +311,10 @@ cv.addEventListener('pointerdown',e=>{
   }
   if(tool==='marker'){ const before=snap(); const o={type:'marker',...style(),kind:marker,pts:[p],text:''}; items.push(o); sel=o.id; commit(before); draw(); return; }
   cv.setPointerCapture(e.pointerId);
-  if(tool==='select'){ const i=hit(p); sel=i===null?null:items[i].id; if(i!==null)drag={move:p,orig:clone(items[i])}; draw(); return; }
+  if(tool==='select'){
+    const so=selected();
+    if(so&&resizable(so)){ const c=corners(so),k=c.findIndex(q=>Math.hypot(p[0]-q[0],p[1]-q[1])<9/view.s); if(k>=0){ drag={resize:true,from:c[k],anchor:c[(k+2)%4],orig:clone(so)}; return; } }
+    const i=hit(p); sel=i===null?null:items[i].id; if(i!==null)drag={move:p,orig:clone(items[i])}; draw(); return; }
   sel=null;
   draft={type:tool,...style(),pts:tool==='pen'?[p]:[p,p]};
   if(tool==='cover')draft.color=sampleColor(p);
@@ -300,12 +324,16 @@ cv.addEventListener('pointermove',e=>{
   const p=world(e);
   if(conns.length&&Date.now()-lastCursor>60){ lastCursor=Date.now(); toAll({type:'cursor',p,who:'host'}); }
   if(drag&&drag.pan){ const s=scr(e); view.x=drag.x+s[0]-drag.pan[0]; view.y=drag.y+s[1]-drag.pan[1]; draw(); }
+  else if(drag&&drag.resize){
+    const o=selected(),a=drag.anchor,f=drag.from,sc=[0,1].map(i=>Math.abs(f[i]-a[i])<1?1:(p[i]-a[i])/(f[i]-a[i]));
+    if(o){ o.pts=drag.orig.pts.map(q=>[a[0]+(q[0]-a[0])*sc[0],a[1]+(q[1]-a[1])*sc[1]]); draw(); }
+  }
   else if(drag&&drag.move){ const dx=p[0]-drag.move[0],dy=p[1]-drag.move[1]; const o=selected(); if(o)o.pts=drag.orig.pts.map(q=>[q[0]+dx,q[1]+dy]); draw(); }
   else if(drag&&drag.drawing){ if(draft.type==='pen')draft.pts.push(p); else draft.pts[1]=p; draw(); }
   else if(draft&&draft.type==='poly'){ draft.pts[draft.pts.length-1]=p; draw(); }
 });
 function endDrag(){
-  if(drag&&drag.move){ const o=selected(); if(o&&JSON.stringify(o.pts)!==JSON.stringify(drag.orig.pts))record([{id:o.id,before:drag.orig,after:clone(o),index:indexOfId(o.id)}]); }
+  if(drag&&(drag.move||drag.resize)){ const o=selected(); if(o&&JSON.stringify(o.pts)!==JSON.stringify(drag.orig.pts))record([{id:o.id,before:drag.orig,after:clone(o),index:indexOfId(o.id)}]); }
   if(drag&&drag.drawing&&draft){
     const o=draft; draft=null;
     const b=bounds(o),tiny=o.type!=='pen'&&Math.hypot(b.x1-b.x0-o.size,b.y1-b.y0-o.size)<4/view.s;
@@ -334,7 +362,7 @@ cv.addEventListener('wheel',e=>{
 function setTool(t,k){
   if(t!=='poly'&&draft&&draft.type==='poly')draft=null;
   tool=t; if(k!==undefined)marker=k;
-  document.querySelectorAll('aside [data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t&&(t!=='marker'||+b.dataset.k===marker)));
+  document.querySelectorAll('[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t&&(t!=='marker'||+b.dataset.k===marker)));
   cv.style.cursor=t==='pan'?'grab':t==='select'?'default':'crosshair';
   if(t==='poly')$('status').textContent='Kattints a sarkokra; befejezés: kattints az elsőre vagy duplán';
   else if(t==='cover')$('status').textContent='Húzd egy háttérpontból: a doboz felveszi annak színét';
@@ -342,19 +370,55 @@ function setTool(t,k){
   draw();
 }
 function btn(parent,text,fn){ const b=document.createElement('button'); b.textContent=text; b.onclick=fn; parent.appendChild(b); return b; }
-TOOLS.forEach(([t,n,k])=>{ const b=btn($('tools'),`${n}  (${k})`,()=>setTool(t)); b.dataset.t=t; });
-MARKERS.forEach((m,i)=>{ const b=btn($('markers'),`${m[1]}  ${m[0]}`,()=>setTool('marker',i)); b.dataset.t='marker'; b.dataset.k=i;
-  if(m[3]){ const c=document.createElement('canvas'); c.width=c.height=32; c.style.cssText='position:static;width:16px;height:16px;vertical-align:middle;margin-right:4px';
-    const g=c.getContext('2d'); g.beginPath(); g.arc(16,16,16,0,7); g.fillStyle=m[2]; g.fill(); markerIcon(g,m,16,16,16); b.textContent=m[0]; b.prepend(c); } });
-ZONES.forEach(c=>{ const b=btn($('swatches'),'',()=>{$('color').value=c; restyle('color',c);}); b.style.background=c; b.title=c; });
+const ICONS={select:'M5 3l14 8-6 1.5L10 19z',pan:'M8 12V5.5a1.5 1.5 0 013 0V11V4.5a1.5 1.5 0 013 0V11V6a1.5 1.5 0 013 0v7c0 5-2 8-6 8-3 0-4-1.500-7-6-1-2 1-3 2.500-1L8 15z',pen:'M4 20l1-5L16 4l4 4L9 19zM14 6l4 4',line:'M5 19L19 5',arrow:'M5 19L19 5M10 5h9v9',rect:'M4 5h16v14H4z',poly:'M12 3l9 7-4 11H7L3 10z',text:'M5 6V4h14v2M12 4v16M9 20h6',cover:'M4 16l10-11 6 5-9 10H7zM11 20h9'};
+TOOLS.forEach(([t,n,k])=>{ const b=btn($('tools'),'',()=>setTool(t)); b.dataset.t=t; b.title=`${n}  (${k})`; b.setAttribute('aria-label',n); b.innerHTML=`<svg viewBox="0 0 24 24"><path d="${ICONS[t]}"/></svg>`; });
+function badge(m){ const c=document.createElement('canvas'); c.width=c.height=32; c.className='dot'; const g=c.getContext('2d'); g.beginPath(); g.arc(16,16,16,0,7); g.fillStyle=m[2]; g.fill(); markerIcon(g,m,16,16,15); return c; }
+MARKERS.forEach((m,i)=>{ const b=btn($('markers'),m[0],()=>setTool('marker',i)); b.dataset.t='marker'; b.dataset.k=i; b.prepend(badge(m)); });
+ZONES.forEach(c=>{ const b=btn($('swatches'),'',()=>setStyle('color',c)); b.style.background=c; b.title=c; });
 
 function restyle(prop,val){ const o=selected(); if(!o)return; const before=snap(); o[prop]=val; commit(before); draw(); }
-$('color').onchange=e=>restyle('color',e.target.value);
-$('size').onchange=e=>restyle('size',+e.target.value);
-$('alpha').onchange=e=>restyle('alpha',e.target.value/100);
+function setStyle(prop,val){
+  if(selected())restyle(prop,val); else defaults[prop]=val;
+  panelSig=''; draw();
+}
+$('color').onchange=e=>{ setStyle('color',e.target.value); e.target.blur(); };
+$('size').onchange=e=>{ setStyle('size',+e.target.value); e.target.blur(); };
+$('alpha').onchange=e=>{ setStyle('alpha',e.target.value/100); e.target.blur(); };
+$('name').onchange=e=>{ restyle('text',e.target.value); e.target.blur(); };
+function moveTo(axis,val){ const o=selected(); if(!o||!Number.isFinite(val))return; const before=snap(),d=val-Math.min(...o.pts.map(p=>p[axis])); o.pts=o.pts.map(p=>{ const q=[...p]; q[axis]+=d; return q; }); commit(before); draw(); }
+$('px').onchange=e=>{ moveTo(0,e.target.valueAsNumber); e.target.blur(); };
+$('py').onchange=e=>{ moveTo(1,e.target.valueAsNumber); e.target.blur(); };
+function duplicate(){ const o=selected(); if(!o)return; const before=snap(),c={...clone(o),id:newId(),pts:o.pts.map(p=>[p[0]+20,p[1]+20])}; items.push(c); sel=c.id; commit(before); draw(); }
+$('dup').onclick=duplicate;
+
+/* ---------- side panels ---------- */
+let panelSig='',layerSig='';
+function itemName(o){ return o.text||(o.type==='marker'?MARKERS[o.kind][0]:TOOLS.find(t=>t[0]===o.type)[1]); }
+function syncPanels(){
+  const o=selected(),ps=o?JSON.stringify([o.id,o.color,o.size,o.alpha,o.text,o.pts[0]]):'none';
+  if(ps!==panelSig){
+    panelSig=ps;
+    const v=o||defaults;
+    $('propTitle').textContent=o?itemName(o):'Új elem';
+    $('color').value=v.color; $('hex').textContent=v.color; $('size').value=v.size; $('alpha').value=v.alpha*100;
+    $('nameRow').hidden=!(o&&['rect','poly','text','marker'].includes(o.type));
+    $('posRow').hidden=$('selActions').hidden=!o;
+    if(o){ $('name').value=o.text||''; $('px').value=Math.round(Math.min(...o.pts.map(p=>p[0]))); $('py').value=Math.round(Math.min(...o.pts.map(p=>p[1]))); }
+  }
+  const ls=JSON.stringify([sel,items.map(i=>[i.id,i.type,i.text,i.kind,i.color])]);
+  if(ls===layerSig)return;
+  layerSig=ls; const box=$('layers'); box.textContent='';
+  if(!items.length){ box.innerHTML='<div class="empty">Még nincs semmi a térképen.</div>'; return; }
+  for(let i=items.length-1;i>=0;i--){
+    const it=items[i],b=btn(box,itemName(it),()=>{ sel=it.id; setTool('select'); });
+    b.classList.toggle('on',it.id===sel);
+    if(it.type==='marker')b.prepend(badge(MARKERS[it.kind]));
+    else{ const d=document.createElement('span'); d.className='dot'; d.style.background=it.color; b.prepend(d); }
+  }
+}
 
 function remove(){ if(!selected())return; const before=snap(); items.splice(indexOfId(sel),1); sel=null; commit(before); draw(); }
-$('undo').onclick=undo; $('redo').onclick=redo; $('del').onclick=remove; $('fit').onclick=fit;
+$('undo').onclick=undo; $('redo').onclick=redo; $('del').onclick=remove; $('fit').onclick=$('zoom').onclick=fit;
 $('clear').onclick=()=>{ if(items.length&&confirm('Törlöd az összes szerkesztést, megosztáskor a barátodét is? (A Visszavonás visszahozza)')){ const before=snap(); items=[]; sel=null; commit(before); draw(); } };
 $('hide').onclick=e=>{ hidden=!hidden; e.target.classList.toggle('on',hidden); e.target.textContent=hidden?'Szerkesztések mutatása':'Szerkesztések elrejtése'; draw(); };
 
@@ -363,6 +427,7 @@ addEventListener('keydown',e=>{
   const k=e.key.toLowerCase();
   if((e.ctrlKey||e.metaKey)&&k==='z'){ e.preventDefault(); e.shiftKey?redo():undo(); return; }
   if((e.ctrlKey||e.metaKey)&&k==='y'){ e.preventDefault(); redo(); return; }
+  if((e.ctrlKey||e.metaKey)&&k==='d'){ e.preventDefault(); duplicate(); return; }
   if(e.ctrlKey||e.metaKey||e.altKey)return;
   if(k==='delete'||k==='backspace')remove();
   else if(k==='escape'){ draft=null; sel=null; draw(); }
